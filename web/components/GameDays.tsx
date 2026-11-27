@@ -1,7 +1,7 @@
 "use client";
 
 // GameDays: a long list of games split into days ("Today", "Tomorrow", "Friday, Nov 20"),
-// showing a few days at a time with a button to load more.
+// showing a few days at a time, with buttons to load 4 more days, 50 more, or all of them.
 //
 // Used by Results (newest day first) and Upcoming (soonest day first). Both lists can hold
 // close to a thousand games; drawing them all at once would make the page slow and endless
@@ -17,6 +17,13 @@
 import { useState, type ReactNode } from "react";
 import { groupByDate } from "@/lib/group";
 import { dayHeading } from "@/lib/format";
+
+/** How many days the middle "Show 50 more days" button adds. */
+const BIG_STEP = 50;
+
+/** The look shared by the "show more" buttons: a pill one step lighter than the page. */
+const MORE_BUTTON =
+  "inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-panel px-5 text-sm font-medium transition-colors hover:bg-raised";
 
 type GameDaysProps<Game> = {
   games: Game[];
@@ -85,15 +92,36 @@ export default function GameDays<Game extends { date: string }>({
       })}
 
       {remaining > 0 && (
-        <button
-          type="button"
-          onClick={() => setShownDays((n) => n + daysPerPage)}
-          className="inline-flex h-10 items-center gap-2 rounded-full border border-line-strong bg-panel px-5 text-sm font-medium transition-colors hover:bg-raised"
-        >
-          {/* Says exactly what the button adds, and how much is left after that. */}
-          Show {next} more {next === 1 ? "day" : "days"}
-          <span className="font-normal text-muted tabular-nums">{remaining} left</span>
-        </button>
+        // Three sizes of "more", so someone who wants a lot of games isn't stuck pressing
+        // "4 more" over and over:
+        //   - "Show 4 more days": always (the small step);
+        //   - "Show 50 more days": only when more than 50 days are left (otherwise it
+        //     would do the same as "Show all");
+        //   - "Show all": whenever more than one small step is left.
+        // flex-wrap: on a phone the buttons wrap onto a second line instead of overflowing.
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShownDays((n) => n + daysPerPage)}
+            className={MORE_BUTTON}
+          >
+            {/* Says exactly what the button adds, and how much is left after that. */}
+            Show {next} more {next === 1 ? "day" : "days"}
+            <span className="font-normal text-muted tabular-nums">{remaining} left</span>
+          </button>
+          {remaining > BIG_STEP && (
+            <button type="button" onClick={() => setShownDays((n) => n + BIG_STEP)} className={MORE_BUTTON}>
+              Show {BIG_STEP} more days
+            </button>
+          )}
+          {remaining > daysPerPage && (
+            // Every remaining day at once. A full season is about 1,300 games, which the
+            // browser draws in a moment; it's just a long page to scroll.
+            <button type="button" onClick={() => setShownDays(days.length)} className={MORE_BUTTON}>
+              Show all {remaining} days
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
