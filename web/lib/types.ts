@@ -14,13 +14,6 @@ export type Stage = "Preseason" | "Regular Season" | "Playoffs" | "Play-In" | "N
 
 // ---------- /api/overview: the header and the Model tab ----------
 
-/** How the model did on finished games it never trained on (model.backtest_accuracy). */
-export type Accuracy = {
-  model: number; // share of games the model picked correctly, e.g. 0.66
-  always_home: number; // share of games "always pick the home team" got right
-  test_games: number; // how many games the test used
-};
-
 /** One team's power rating, from the Elo replay in model.py. */
 export type Rating = {
   team: string; // three-letter code, e.g. "BOS"
@@ -39,8 +32,63 @@ export type Overview = {
   training_games: number; // finished games the model learned from
   using_model: boolean; // false early in the season, when the app uses plain Elo
   weights: number[] | null; // [Elo gap, recent margin gap, rest days gap]; null when using plain Elo
-  accuracy: Accuracy | null; // null when there aren't enough finished games to test fairly
+  min_training_games: number; // finished games needed before the trained model takes over from plain Elo (300)
+  /** Where opening-night Elo came from: last season's final ratings, pulled `regress` of the
+   *  way back to 1500 (data/elo_start.json). null if every team started at 1500. */
+  elo_start: { from_season: string; regress: number } | null;
   ratings: Rating[]; // sorted best Elo first
+};
+
+// ---------- /api/accuracy: the Accuracy tab ----------
+
+/**
+ * One finished game, judged by the prediction the app made the morning of game day
+ * (see src/accuracy.py). Has everything a result has, plus the prediction.
+ */
+export type JudgedGame = PlayedGame & {
+  home_win_prob: number; // the home team's chance that morning, between 0 and 1
+  pick: string; // the team the app picked (home when home_win_prob >= 0.5)
+  confidence: number; // the chance it gave its pick, 0.5 or more
+  correct: boolean; // did the pick win?
+  method: "elo" | "model"; // plain Elo (early in the season) or the trained model
+};
+
+/** One "how sure was it" group, e.g. the picks it gave 60–70%. */
+export type ConfidenceBand = {
+  low: number; // 0.6
+  high: number; // 0.7
+  games: number; // picks in this group
+  expected: number | null; // the average chance it gave them; null if the group is empty
+  actual: number | null; // how often they were right; null if the group is empty
+};
+
+/** One week's picks (weeks start on Monday). */
+export type AccuracyWeek = {
+  week_start: string; // the Monday, "2026-11-23"
+  games: number;
+  correct: number;
+  accuracy: number; // correct / games
+};
+
+export type AccuracySummary = {
+  games: number; // finished games judged
+  correct: number; // ... of which the pick won
+  accuracy: number; // correct / games, e.g. 0.59
+  baselines: {
+    always_home: number; // share of games the home team won
+    better_record: number; // share won by the team with the better record before the game
+  };
+  first_date: string; // the first and last game day judged
+  last_date: string;
+  model_since: string | null; // first day the trained model made the picks; null while still on plain Elo
+  min_training_games: number; // finished games needed for the trained model (300)
+  by_confidence: ConfidenceBand[]; // 50–60%, 60–70%, 70–80%, 80%+
+  by_week: AccuracyWeek[]; // oldest first
+};
+
+export type AccuracyReport = {
+  summary: AccuracySummary | null; // null before any game has finished
+  predictions: JudgedGame[]; // newest first
 };
 
 // ---------- /api/results and /api/upcoming: one object per game ----------

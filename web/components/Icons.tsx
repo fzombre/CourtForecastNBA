@@ -78,11 +78,20 @@ export function SearchIcon(props: IconProps) {
   );
 }
 
-/** A check mark, next to the option that's currently picked. */
+/** A check mark: the option that's currently picked, or (Accuracy tab) a pick that was right. */
 export function CheckIcon(props: IconProps) {
   return (
     <Icon {...props}>
       <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </Icon>
+  );
+}
+
+/** A cross: a pick that was wrong (Accuracy tab). Always next to the word "Wrong". */
+export function CrossIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
     </Icon>
   );
 }

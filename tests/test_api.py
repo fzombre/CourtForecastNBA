@@ -17,6 +17,8 @@ def client(monkeypatch):
     # by name, so that name inside api is the one we replace.
     monkeypatch.setattr(api, "load_schedule", lambda: (fake_schedule(), "test data"))
     monkeypatch.setattr(api, "load_player_stats", lambda: (fake_players(), "test players"))  # same idea, for the MVP tab
+    # Every team starts at 1500, so the tests don't depend on the real data/elo_start.json.
+    monkeypatch.setattr(api, "load_start_elo", lambda season: None)
     # Fewer simulations than the real app, so the tests run quickly. The odds still have
     # to add up exactly (one champion per season), whatever the number of simulations.
     monkeypatch.setattr(api, "N_SIMS", 500)
@@ -65,6 +67,16 @@ def test_projected_standings_default_date(client):
 def test_odds_add_up(client):
     odds = client.get("/api/odds").json()
     assert abs(sum(team["champion"] for team in odds) - 100) < 0.5  # exactly one champion per season
+
+
+def test_accuracy(client):
+    body = client.get("/api/accuracy").json()
+    summary, predictions = body["summary"], body["predictions"]
+    assert summary["games"] == len(predictions) == 350   # every finished game, judged once
+    assert summary["correct"] == sum(p["correct"] for p in predictions)
+    assert 0 <= summary["accuracy"] <= 1
+    assert predictions[0]["date"] >= predictions[-1]["date"]   # newest first, like Results
+    assert all(p["pick"] in (p["home"], p["away"]) and p["confidence"] >= 0.5 for p in predictions)
 
 
 def test_mvp(client):

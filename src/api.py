@@ -3,8 +3,9 @@
 This file adds NO new math. It calls exactly the same functions that the Streamlit
 app (app.py) calls -- load_schedule, parse_games, build_forecast, standings, ... --
 and turns their results into JSON, the format a browser (and so React) understands.
-The one addition is the MVP race (/api/mvp), which only the website has: it calls
-players.py and mvp.py, which the Streamlit app doesn't use.
+Two things only the website has: the MVP race (/api/mvp), which calls players.py and
+mvp.py, and the track record of the game picks (/api/accuracy), which calls accuracy.py.
+The Streamlit app uses neither.
 
     Python backend (data.py, model.py, simulate.py, forecast.py)   <- unchanged
           |
@@ -25,9 +26,11 @@ import time
 from fastapi import FastAPI
 from nba_api.stats.static import teams as nba_teams
 
+import accuracy
 import mvp
 from data import CONFERENCE, add_games_behind, load_schedule, parse_games, standings, team_names
 from forecast import build_forecast, expected_wins_by_date
+from model import ELO_REGRESS, ELO_START_FILE, MIN_TRAINING_GAMES, load_start_elo
 from players import load_player_stats, parse_player_stats
 
 app = FastAPI(title="CourtForecastNBA API")
@@ -44,7 +47,10 @@ TEAM_IDS = {team["abbreviation"]: team["id"] for team in nba_teams.get_teams()}
 
 GAMES_TTL_SECONDS = 600  # re-download the schedule at most every 10 minutes, like app.py does
 _games_cache = {"value": None, "loaded_at": 0.0}  # value = (games DataFrame, season, source)
-_forecast_cache = {}  # "forecast" -> the dict build_forecast() returns, for the current games
+# Everything computed from the current games, emptied whenever new games arrive:
+#   "forecast" -> the dict build_forecast() returns
+#   "accuracy" -> (every finished game's morning-of prediction, their summary), see get_accuracy
+_forecast_cache = {}
 
 # The MVP tab's caches (see get_players and get_mvp_race below).
 PLAYERS_TTL_SECONDS = 600  # player stats change as games finish, like the schedule: same 10 minutes
@@ -89,11 +95,29 @@ def get_games():
 def get_forecast():
     """build_forecast() for the current games: run once with N_SIMS seasons, then reused."""
     with _cache_lock:
-        games, _, _ = get_games()
+        games, season, _ = get_games()
         if "forecast" not in _forecast_cache:
             # seed=42 makes the dice rolls repeatable, so the same games always give the same odds.
-            _forecast_cache["forecast"] = build_forecast(games, n_sims=N_SIMS, seed=42)
+            # start_elo: teams start the season from last season's ratings (data/elo_start.json).
+            _forecast_cache["forecast"] = build_forecast(games, n_sims=N_SIMS, seed=42,
+                                                         start_elo=load_start_elo(season))
         return _forecast_cache["forecast"]
+
+
+def get_accuracy():
+    """The Accuracy tab's data for the current games: computed once, then reused.
+
+    Returns (predictions, summary): accuracy.pregame_predictions() and accuracy.summarize().
+    Rebuilding every morning-of prediction retrains the model once per game day so far,
+    which takes a fraction of a second, so like the forecast it's done once per download.
+    """
+    with _cache_lock:
+        games, season, _ = get_games()  # (a new download empties _forecast_cache, this included)
+        if "accuracy" not in _forecast_cache:
+            # The same opening-night ratings as the forecast, so the replay starts where the app did.
+            predictions = accuracy.pregame_predictions(games, start_elo=load_start_elo(season))
+            _forecast_cache["accuracy"] = (predictions, accuracy.summarize(predictions))
+        return _forecast_cache["accuracy"]
 
 
 def get_players():
@@ -148,9 +172,21 @@ def to_records(df):
 
 # ---------- Endpoints: roughly one per tab of the Streamlit app ----------
 
+def start_elo_info(season):
+    """{"from_season": "2025-26", "regress": 0.25} if this season's Elo started from last
+    season's ratings (data/elo_start.json), else None (every team started at 1500)."""
+    if load_start_elo(season) is None:  # no file, or one made for another season
+        return None
+    saved = json.loads(ELO_START_FILE.read_text(encoding="utf-8"))
+    return {"from_season": saved["from_season"], "regress": saved.get("regress", ELO_REGRESS)}
+
+
 @app.get("/api/overview")
 def overview():
-    """What the sidebar and the Model tab show: season, data source, model accuracy, Elo ratings."""
+    """What the header and the Model tab show: season, data source, model weights, Elo ratings.
+
+    (How often the picks were right has its own endpoint, /api/accuracy, below.)
+    """
     games, season, source = get_games()
     forecast = get_forecast()
     names = team_names(games)
@@ -170,8 +206,35 @@ def overview():
         "using_model": trained is not None,
         # Weights in the same order as model.FEATURES: Elo gap, recent margin gap, rest days gap.
         "weights": [round(float(w), 4) for w in trained.coef_[0]] if trained is not None else None,
-        "accuracy": forecast["accuracy"],  # None when there aren't enough finished games yet
+        "min_training_games": MIN_TRAINING_GAMES,  # finished games needed before the trained model takes over
+        # Where opening-night Elo came from, for the Model tab: last season's final ratings
+        # pulled `regress` of the way back to 1500, or null if every team started at 1500.
+        "elo_start": start_elo_info(season),
         "ratings": sorted(ratings, key=lambda r: r["elo"], reverse=True),
+    }
+
+
+@app.get("/api/accuracy")
+def accuracy_report():
+    """The Accuracy tab: how often the game picks were right this season.
+
+    Every finished game is judged by the prediction the app made the morning of game day
+    (what "Upcoming & picks" showed right before tip-off). Those predictions were never
+    saved; accuracy.py rebuilds them by replaying the season, see its docstring for how
+    and why that gives exactly what the app said.
+
+    "summary" holds the totals (null before any game has finished): accuracy overall,
+    two simple guesses to compare with, accuracy by how confident the pick was, and week
+    by week. "predictions" lists every judged game, newest first, each with the pick,
+    the chance the app gave it ("confidence"), and whether it was right ("correct").
+    """
+    predictions, summary = get_accuracy()
+    newest_first = predictions.iloc[::-1]
+    columns = ["game_id", "date", "stage", "away", "away_name", "away_score", "home", "home_name", "home_score",
+               "winner", "home_win_prob", "pick", "confidence", "correct", "method"]
+    return {
+        "summary": summary,
+        "predictions": to_records(newest_first[columns].round({"home_win_prob": 4, "confidence": 4})),
     }
 
 

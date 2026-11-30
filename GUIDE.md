@@ -124,8 +124,8 @@ For every game we compare the two teams **as they were before tip-off**:
 | `margin_diff` | Home team's average point margin over its last 10 games, minus the away team's |
 | `rest_diff` | Home team's days of rest minus the away team's (capped at 3) |
 
-**Elo** is one "strength" number per team. Everyone starts at 1500. After each game the winner takes points from
-the loser, and an upset moves more points than an expected win:
+**Elo** is one "strength" number per team; 1500 is average. After each game the winner takes points from the
+loser, and an upset moves more points than an expected win:
 
 ```
 expected = 1 / (1 + 10 ** (-(home_elo - away_elo + 70) / 400))   # 70 = home-court bonus
@@ -134,6 +134,22 @@ change   = 20 * (actual_result - expected)                         # actual_resu
 
 Say Boston (1600) hosts Detroit (1450). Boston is expected to win about 78% of the time. If Boston wins, it gains
 only 20 × 0.22 ≈ 4 points. If Detroit wins, it gains 20 × 0.78 ≈ 16.
+
+Two refinements (`elo_change` and `load_start_elo` in `model.py`) made the picks a lot better:
+
+- **Margin of victory.** The change is multiplied by `ln(margin + 1) × 2.2 / (winner's edge × 0.001 + 2.2)`, the
+  formula FiveThirtyEight used for its NBA Elo. A 20-point win moves the ratings about twice as far as a 3-point
+  win. The second part shrinks the bonus when a big favorite wins big. Favorites win big more often, so without
+  it their ratings would keep inflating.
+- **Last season's ratings as the starting point.** Instead of 1500 for everyone, each team opens the season at
+  its final rating of last season, pulled a quarter of the way back to 1500 because rosters change over the summer
+  (`ELO_REGRESS = 0.25`). The 30 numbers live in `data/elo_start.json`. `scripts/build_elo_start.py` makes that
+  file, and `scripts/update_data.py` runs it by itself once each new season starts.
+
+Measured with the Accuracy tab's replay (section 5c), on this season's first 270 games: everyone at 1500 picked
+59.3% right; adding margin of victory gave 64.1%; adding last season's ratings gave 67.0%. Over all 1,322 games of
+2025-26, the full app gets 67.1%, about what betting favorites win. We chose these settings by testing them on
+two seasons, not by tuning them to this one, so the result isn't luck from one small sample.
 
 ### Step B: replay the season (`replay_season`)
 We walk through finished games in date order. For each game we write down the features first, then the
@@ -157,9 +173,12 @@ learn the weights reliably. Until then the app uses the plain Elo formula above.
 one is active.
 
 ### Step D: is it any good? (`backtest_accuracy`)
-We train on the first 70% of finished games and test on the last 30%, which the model never saw. The Model tab
-compares the model against "always pick the home team." Good NBA models land around 65-70% correct, because
-basketball has a lot of randomness.
+We train on the first 70% of finished games and test on the last 30%, which the model never saw. The Streamlit
+Model tab compares the model against "always pick the home team." Good NBA models land around 65-70% correct,
+because basketball has a lot of randomness.
+
+The Next.js website goes further: its Accuracy tab judges *every* finished game by the pick the app made that
+morning. That's section 5c, `accuracy.py`.
 
 ---
 
@@ -263,11 +282,62 @@ reality does.
 
 ---
 
+## 5c. `accuracy.py`: checking every pick
+
+The Accuracy tab (Next.js website only) answers "how often were the picks right?" The tricky part is that
+**the predictions keep changing.** When the Pacers beat the 76ers, the Pacers' Elo goes up, their recent margin
+changes, and (once the trained model is active) the model retrains on that result. So the Pacers' chance in their
+*next* game, against the Bulls, moves too. A game in March gets a slightly different prediction nearly every day
+from October on. Before we can count "right" and "wrong", we need a rule for *which* prediction counts.
+
+### The rule: the morning of game day
+Each game is judged by the **last prediction before it**: the one on Upcoming & picks the morning of game day.
+Public forecasters judge themselves the same way. It's the prediction made with the most information, and every
+game gets exactly one.
+
+The other natural idea, freezing all predictions on one day and checking them later, judges a March game by a
+November guess, made before anyone knew who was good. You'd also wait months for an answer.
+
+### Nothing has to be written down
+The app never saves its predictions, and it doesn't need to. A morning's prediction depends only on the games
+finished before that day, and the model is deterministic: the same games always give the same numbers. So we
+can **replay the season** and rebuild every one of those predictions exactly:
+
+1. `model.replay_season` already writes down each game's features (Elo gap, margin gap, rest gap) as they were
+   before tip-off. A team plays at most once a day, so "before tip-off" means "that morning".
+2. For each game day, train the model on the games from *earlier* days only. Before 300 games had finished,
+   `train_model` returns `None` and the app used plain Elo, so the replay does too.
+3. Ask that model for the game's chance, compare its pick with the real winner.
+
+`tests/test_accuracy.py` checks that this really reproduces what the app said: it turns the clock back to a
+morning (marks that day's games as not played yet), runs the app's own forecast, and compares. They match
+exactly, for days in the plain-Elo period and in the trained-model period.
+
+One honest caveat: the replay uses the *current* code. If you change the model one day, the whole track record
+is recomputed with the new version. That shows how the new model would have done all season, which is usually
+what you want to know, but it isn't a frozen log of what an older version of the site once showed.
+
+### What the tab shows
+- **The hit rate**, next to two guesses that need no model: "always the home team" and "the team with the better
+  record before the game". If the model can't beat those, it isn't adding anything yet.
+- **Calibration** ("when it's sure, is it right?"): picks grouped by the chance the model gave them. A model you
+  can trust is right about as often as it says, so its 60-70% picks should win about 65% of the time.
+- **Week by week**, the **biggest misses** (the wrong picks it was surest about), and **every pick**, filterable by
+  team and by right/wrong.
+
+The tab already paid for itself. In late November 2026 it showed the original Elo (every team starting at 1500)
+picking only 59% of winners, worse than "the team with the better record" (65%). With every team level, the
+70-point home bonus decided most early games, and home teams were winning only 52% that season. That finding led
+to the two Elo refinements in section 3, which took the same games to 67%.
+
+---
+
 ## 6. Honest limitations (and good next steps)
 
-1. **Every team starts at 1500 Elo,** so the first few weeks are close to coin flips with a home-court edge.
-   *Next step:* start each team's Elo from last season's final rating. `download_schedule("2025-26")` already
-   gets last season's games; replay them once and keep the final Elo numbers.
+1. **Opening-night ratings only know last season.** Summer trades and injuries aren't in them, so the first
+   weeks are still the hardest (it used to be worse: every team started at 1500; see section 3). Early on,
+   plain Elo is also a little too sure of itself (about 70% confident, 67% right) until the trained model takes
+   over at 300 games and recalibrates. *Next step:* blend in preseason win totals.
 2. **No injuries, trades or rest days for stars.** The model only sees results.
 3. **Playoff games already played aren't locked in yet.** In April the simulator still re-plays the whole
    bracket from the standings. *Next step:* feed real series results into `conference_playoffs`.

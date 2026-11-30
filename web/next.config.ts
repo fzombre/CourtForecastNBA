@@ -11,6 +11,13 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Upcoming & picks used to live at /upcoming; it's the home page ("/") now. Anyone with
+  // an old bookmark or link lands on the right page instead of a "page not found".
+  // permanent: false sends a temporary redirect (307), so browsers don't remember it for
+  // good, in case /upcoming is ever used for something again.
+  async redirects() {
+    return [{ source: "/upcoming", destination: "/", permanent: false }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

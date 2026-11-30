@@ -1,6 +1,6 @@
 "use client";
 
-// Tab 2 (Upcoming & picks): games being played right now, then every game left, day by
+// The first tab and home page (Upcoming & picks): games being played right now, then every game left, day by
 // day, each drawn as a Matchup row: both teams, each one's chance to win, and a bar
 // showing who the model favors (the gold side) and by how much.
 

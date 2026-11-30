@@ -13,19 +13,24 @@ import { useEffect, useRef } from "react";
 import { useSlidingPill } from "@/lib/useSlidingPill";
 
 /**
- * The tabs, in order. `href` is the page's URL. The first five and "Model" are the six
- * tabs of the Streamlit app; "MVP" exists only on this website (see src/mvp.py). It sits
- * after Playoff odds because both answer "who's going to win?"; Model stays last as the
- * "how does it work" page. The label is just "MVP" (the page's title says "MVP race")
- * so that seven tabs still fit in the desktop top bar.
+ * The tabs, in order. `href` is the page's URL.
+ *
+ * Upcoming & picks comes first and is the home page ("/"): predicting the games still to
+ * come is what the app is for. Results follows it. "MVP" and "Accuracy" exist only on this
+ * website (see src/mvp.py and src/accuracy.py); the other six are the Streamlit app's
+ * tabs. MVP sits after Playoff odds because both answer "who's going to win?". Accuracy
+ * ("how often was it right?") and Model ("how does it work?") close the row as the two
+ * pages about the model itself. Labels are kept short ("MVP", not "MVP race") so the
+ * tabs fit in the desktop top bar.
  */
 const TABS = [
-  { href: "/", label: "Results" },
-  { href: "/upcoming", label: "Upcoming & picks" },
+  { href: "/", label: "Upcoming & picks" },
+  { href: "/results", label: "Results" },
   { href: "/standings", label: "Standings" },
   { href: "/predicted", label: "Predicted" },
   { href: "/odds", label: "Playoff odds" },
   { href: "/mvp", label: "MVP" },
+  { href: "/accuracy", label: "Accuracy" },
   { href: "/model", label: "Model" },
 ];
 
@@ -48,7 +53,8 @@ export default function NavTabs() {
   return (
     // On small screens the row bleeds to the screen edges (-mx-4 px-4) and scrolls
     // sideways (overflow-x-auto) instead of wrapping into a messy second line.
-    <nav aria-label="Sections" className="-mx-4 h-full overflow-x-auto px-4 md:-mx-8 md:px-8 lg:mx-0 lg:px-0">
+    // From xl (1280px) up, the tabs sit in the top bar's single row instead (see .topbar).
+    <nav aria-label="Sections" className="-mx-4 h-full overflow-x-auto px-4 md:-mx-8 md:px-8 xl:mx-0 xl:px-0">
       <ul ref={rowRef} className="relative flex h-full min-w-max items-center gap-1">
         {/* The pill: 32px tall, centered vertically (top = 50% - 16px; a translateY would
             clash with the translateX that useSlidingPill writes into `transform`). */}
@@ -68,9 +74,9 @@ export default function NavTabs() {
                 ref={active ? activeRef : undefined}
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
-                // lg:px-3: on desktops all seven tabs share one row with the wordmark and
-                // the buttons, so each tab gives up 2px a side to fit them without scrolling.
-                className={`relative flex h-8 items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-colors lg:px-3 ${
+                // xl:px-2.5: on wide screens all eight tabs share one row with the wordmark
+                // and the buttons, so each tab gives up 4px a side to fit them without scrolling.
+                className={`relative flex h-8 items-center rounded-full px-3.5 text-sm whitespace-nowrap transition-colors xl:px-2.5 ${
                   active ? "font-medium text-pick" : "text-muted hover:text-fg"
                 }`}
               >

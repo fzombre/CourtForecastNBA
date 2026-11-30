@@ -55,15 +55,19 @@ streamlit run src/app.py
 
 ## The tabs
 
+In the order the Next.js website shows them. Upcoming & picks is its home page; the Streamlit app keeps its
+original order, starting with Results.
+
 | Tab | What it shows |
 |---|---|
-| Results | Every finished game (preseason, regular season, NBA Cup, play-in, playoffs) and who won |
 | Upcoming & picks | Every game left, the predicted winner and how sure the model is |
+| Results | Every finished game (preseason, regular season, NBA Cup, play-in, playoffs) and who won |
 | Standings | Live East and West standings with games behind |
 | Predicted standings | Expected records on any future week, up to the end of the regular season |
 | Playoff odds | Each team's chances to make the playoffs, reach each round and win the title |
 | MVP race *(Next.js website only)* | Who would win MVP if the season ended today, and each contender's chance to win it |
-| Model | How accurate the model has been, what it learned, and team power ratings |
+| Accuracy *(Next.js website only)* | Every finished game judged by the pick the app made that morning: how often it was right, compared with simple guesses, by confidence and week by week |
+| Model | How the model picks, what it learned, and team power ratings |
 
 ## Files
 
@@ -76,6 +80,7 @@ src/                 the app's source code
   forecast.py        runs the three steps above in order
   players.py         downloads every player's per-game averages (nba_api), for the MVP race
   mvp.py             the MVP model (trained on 30 past MVP votes) and the MVP race simulation
+  accuracy.py        the Accuracy tab: rebuilds the morning-of pick for every finished game and scores it
   api.py             the web API that the Next.js website in web/ talks to
   app.py             the Streamlit website
 tests/               quick checks that run on made-up data (no internet needed)
@@ -84,9 +89,11 @@ scripts/
   build_mvp_history.py  rebuilds data/mvp_history.csv (run once a year, after a new MVP is named)
   check_mvp_drift.py    checks the MVP race's "how sure are we in November?" settings on real seasons
   update_data.py     updates data/players_snapshot.json for the deployed site (run daily on your PC)
+  build_elo_start.py makes data/elo_start.json from last season (update_data.py runs it once per season)
 data/                saved copies of the schedule and player stats (created on first run, not in git),
-  mvp_history.csv    plus these two, which are in git: 30 seasons of player stats and who won MVP,
-  players_snapshot.json  and the player stats the deployed site reads
+  mvp_history.csv    plus these three, which are in git: 30 seasons of player stats and who won MVP,
+  players_snapshot.json  the player stats the deployed site reads,
+  elo_start.json     and every team's Elo on opening night (last season's final rating, pulled toward 1500)
 requirements.txt     packages the app needs
 requirements-dev.txt adds pytest, for running the tests
 pyproject.toml       tells pytest where the source code is, and Vercel what the API needs

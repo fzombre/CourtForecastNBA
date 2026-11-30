@@ -59,6 +59,11 @@ export function dayHeading(isoDate: string): { main: string; detail: string } {
   return { main: weekday, detail: `${date}${year}` };
 }
 
+/** "2026-11-23" -> "Nov 23": a date without its year, for labels inside one season. */
+export function shortDate(isoDate: string): string {
+  return localDay(isoDate).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 /**
  * "2027-01-15" -> "Jan 15, 2027".
  *

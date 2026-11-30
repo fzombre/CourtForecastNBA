@@ -1,75 +1,26 @@
 "use client";
 
-// Tab 6 (Model): how accurate the model has been, what it learned, and the Elo power ratings.
+// The Model tab: what the model learned and the Elo power ratings.
 // Everything here comes from /api/overview, which SettingsProvider has already loaded,
 // so this tab makes no request of its own.
+//
+// (How often the picks were right used to be measured here, on the last 30% of finished
+// games. It has its own tab now, Accuracy, which judges every game by the pick the app
+// made that morning; see src/accuracy.py. This tab links there instead.)
 
+import Link from "next/link";
 import { useSettings } from "./SettingsProvider";
-import Table, { Caption, Heading, Info, LoadingOrError, type Column } from "./Table";
+import Table, { Caption, Heading, LoadingOrError, type Column } from "./Table";
 import Team from "./Team";
-import { pct, signed } from "@/lib/format";
-import type { Accuracy, Rating } from "@/lib/types";
+import { signed } from "@/lib/format";
+import type { Rating } from "@/lib/types";
 
 /** Names for the model's weights, in the same order as model.FEATURES in Python. */
 const FEATURE_LABELS = ["Elo gap", "Recent margin gap", "Rest days gap"];
 
-/** Every team starts at this Elo rating; above it means better than average. */
+/** An average team's Elo rating; above it means better than average. (Teams start the
+ *  season near it, from last season's ratings pulled back toward it: see src/model.py.) */
 const AVERAGE_ELO = 1500;
-
-// ---------- Accuracy: the model against the simplest possible guess ----------
-
-/**
- * One horizontal bar on a 0–100% scale, with its value at the tip.
- * Bars start square at the baseline (the left edge) and have a rounded end, per the
- * chart style used across the site.
- */
-function AccuracyBar({ label, value, emphasis }: { label: string; value: number; emphasis: boolean }) {
-  return (
-    <div className="grid grid-cols-[minmax(0,11rem)_1fr] items-center gap-4">
-      <span className={`text-[15px] ${emphasis ? "font-semibold" : "text-muted"}`}>{label}</span>
-      <span className="flex items-center gap-3">
-        {/* The track is the whole 0–100% scale; the colored part is the value. */}
-        <span className="relative h-5 max-w-md flex-1 rounded-r bg-track/50">
-          <span
-            className={`absolute inset-y-0 left-0 rounded-r ${emphasis ? "bg-pick" : "bg-muted/50"}`}
-            style={{ width: `${value * 100}%` }}
-          />
-        </span>
-        <span className={`w-12 tabular-nums ${emphasis ? "font-semibold" : "text-muted"}`}>{pct(value)}</span>
-      </span>
-    </div>
-  );
-}
-
-function AccuracySection({ accuracy }: { accuracy: Accuracy }) {
-  // The difference in percentage points, rounded the same way the bars' labels are, so
-  // the sentence always matches the numbers next to the bars.
-  const gain = Math.round(accuracy.model * 100) - Math.round(accuracy.always_home * 100);
-  const comparison =
-    gain > 0
-      ? `${gain} points better than always picking the home team`
-      : gain === 0
-        ? "the same as always picking the home team"
-        : `${-gain} points worse than always picking the home team`;
-
-  return (
-    <section aria-labelledby="accuracy-heading">
-      <Heading id="accuracy-heading" className="mb-2">
-        How often it&apos;s right
-      </Heading>
-      <p className="mb-5 max-w-prose text-[15px]">
-        The model picked the winner of <strong className="font-semibold">{pct(accuracy.model)}</strong> of the last{" "}
-        {accuracy.test_games} finished games, which it never trained on. That&apos;s {comparison}.
-      </p>
-      {/* role="img" with a label: one sentence for screen readers instead of two loose bars.
-          The numbers are also written out in the paragraph above. */}
-      <div role="img" aria-label={`Model ${pct(accuracy.model)}, always home team ${pct(accuracy.always_home)}`} className="space-y-3">
-        <AccuracyBar label="Model's pick" value={accuracy.model} emphasis />
-        <AccuracyBar label="Always the home team" value={accuracy.always_home} emphasis={false} />
-      </div>
-    </section>
-  );
-}
 
 // ---------- Elo: a bar growing left or right from the average ----------
 
@@ -99,7 +50,7 @@ export default function ModelTab() {
   const info = overview.data;
   if (!info) return <LoadingOrError error={overview.error} what="model details" />;
 
-  const { accuracy, weights, ratings } = info;
+  const { weights, ratings } = info;
   // How far the farthest team is from average, for scaling the Elo bars.
   const eloScale = Math.max(0, ...ratings.map((r) => Math.abs(r.elo - AVERAGE_ELO)));
 
@@ -115,11 +66,33 @@ export default function ModelTab() {
 
   return (
     <div className="space-y-14">
-      {accuracy ? (
-        <AccuracySection accuracy={accuracy} />
-      ) : (
-        <Info>Not enough finished games yet to test the model fairly. Accuracy shows up here once there are.</Info>
-      )}
+      <section aria-labelledby="how-heading" className="max-w-prose space-y-3 text-[15px]">
+        <Heading id="how-heading" className="mb-2">
+          How it picks
+        </Heading>
+        <p>
+          Every game gets a chance to win from three numbers: the gap between the two teams&apos; Elo ratings, the gap
+          in their average margin over the last 10 games, and the gap in days of rest. Until{" "}
+          {info.min_training_games} games have finished, the chance comes from the Elo ratings alone. After that, a
+          model trained on every finished game decides how much each number counts, and it learns again after every
+          new result.
+        </p>
+        <p>
+          {/* elo_start is null if there was no ratings file for this season (see model.load_start_elo). */}
+          {info.elo_start
+            ? `Elo ratings don't start from scratch: each team opened the season at its final ${info.elo_start.from_season} rating, pulled ${Math.round(info.elo_start.regress * 100)}% of the way back toward ${AVERAGE_ELO} (an average team), because rosters change over the summer. `
+            : `This season every team started at ${AVERAGE_ELO} (an average team). `}
+          After each game the winner takes rating points from the loser: more for an upset, and more for a big win
+          than a close one.
+        </p>
+        <p>
+          How often it&apos;s right, game by game:{" "}
+          <Link href="/accuracy" className="font-medium text-pick underline-offset-4 hover:underline">
+            see Accuracy
+          </Link>
+          .
+        </p>
+      </section>
 
       {/* weights is null early in the season, when the app uses plain Elo instead of the trained model. */}
       {weights && (
@@ -146,8 +119,8 @@ export default function ModelTab() {
           Power ratings
         </Heading>
         <Caption>
-          Elo ratings: every team starts at {AVERAGE_ELO}, gains points for wins and loses them for losses. The bar
-          shows how far above or below an average team each one is.
+          Elo ratings: {AVERAGE_ELO} is an average team. Teams gain points for wins and lose them for losses. The
+          bar shows how far above or below average each one is.
         </Caption>
         {/* The legend for the bar's two colors, so the colors are never the only clue. */}
         <ul className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">

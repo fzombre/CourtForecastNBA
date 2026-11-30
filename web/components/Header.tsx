@@ -64,7 +64,9 @@ function DataStatus() {
           className={`size-2 rounded-full ${offline ? "bg-live" : info && isLive(info) ? "bg-pick" : "bg-muted"}`}
         />
         <span className="hidden sm:inline">{label}</span>
-        {info && <span className="text-muted tabular-nums">{info.season.replace("-", "–")}</span>}
+        {/* The season. Hidden from xl up, where the bar is a single row and the eight tabs
+            need the room; the popover's "Season" line still shows it there. */}
+        {info && <span className="text-muted tabular-nums xl:hidden">{info.season.replace("-", "–")}</span>}
       </button>
 
       {open && (
@@ -93,7 +95,7 @@ function DataStatus() {
               <dd>
                 {info.using_model
                   ? `Trained model, learned from ${info.training_games} finished games`
-                  : `Plain Elo ratings until more games are finished (${info.training_games} so far)`}
+                  : `Plain Elo ratings until ${info.min_training_games} games are finished (${info.training_games} so far)`}
               </dd>
               <dt className="text-muted">Odds</dt>
               <dd>{info.n_sims.toLocaleString()} simulated seasons</dd>

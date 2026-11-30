@@ -1,6 +1,7 @@
 "use client";
 
-// Tab 1 (Results): every finished game, newest day first, with a filter for the type of game.
+// Tab 2 (Results, at /results): every finished game, newest day first, with a filter for the type of game.
+// (The Accuracy tab shows the same games again, each with the pick the model made that morning.)
 //
 // Each game is a scoreline, laid out like a scoreboard (see .scoreline in globals.css):
 //

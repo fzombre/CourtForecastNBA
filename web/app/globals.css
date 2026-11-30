@@ -60,13 +60,13 @@
    * headings in the game lists) use this as their `top`, so they stop right under the
    * bar instead of hiding behind it. The bar's rows have fixed heights to match, plus
    * the bar's 1px bottom border:
-   *   phones/tablets: 56px brand row + 48px tab row + 1px = 105px
-   *   lg and up:      one 64px row + 1px                  = 65px
+   *   phones/tablets/small laptops: 56px brand row + 48px tab row + 1px = 105px
+   *   xl (1280px) and up:            one 64px row + 1px                  = 65px
    */
   --header-h: 105px;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   :root {
     --header-h: 65px;
   }
@@ -131,13 +131,19 @@ body {
 /* ---------------------------------------------------------------------------------------
  * The sticky top bar (Header.tsx), laid out with named grid areas:
  *
- *   phones/tablets, two rows:   [brand ................ actions]   56px
+ *   up to 1279px, two rows:     [brand ................ actions]   56px
  *                               [tabs, scrolling sideways .....]   48px
  *
- *   lg and up, one row:         [brand] [tabs ........] [actions]  64px
+ *   xl (1280px) and up, one row: [brand] [tabs ........] [actions]  64px
  *
  * The HTML order is brand, tabs, actions (the order a screen reader reads them); the
  * grid areas move the tabs to their own row on smaller screens.
+ *
+ * Why 1280px: the page column stops growing at 1152px (max-w-6xl), so on any screen the
+ * one-row bar has about 640px left for the tabs. All eight tabs just fit in that (with the
+ * slimmer tab padding and the season hidden from the data button, see NavTabs.tsx and
+ * Header.tsx). Narrower laptops (1024-1279px) get the two-row bar, where the tabs have the
+ * whole width to themselves, instead of a single row where "Model" would be scrolled away.
  * ------------------------------------------------------------------------------------- */
 .topbar {
   display: grid;
@@ -149,12 +155,12 @@ body {
   align-items: center;
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .topbar {
     grid-template-columns: auto 1fr auto;
     grid-template-rows: 64px;
     grid-template-areas: "brand tabs actions";
-    column-gap: 2rem;
+    column-gap: 1.5rem;
   }
 }
 
@@ -207,6 +213,37 @@ body {
   .scoreline {
     /* The extra last column holds the game type ("Playoffs", "NBA Cup Final"). */
     grid-template-columns: 1fr 3rem 1rem 3rem 1fr 9rem;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------
+ * A judged pick on the Accuracy tab (AccuracyTab.tsx): the final score laid out like the
+ * Results scoreline, plus the model's pick and whether it was right.
+ *
+ *   wide screens, one line:   [away team] [112] – [108] [home team]   [Picked BOS 64%  ✓ Right]
+ *
+ *   phones, two lines:        [away] [112] – [108] [home]
+ *                                  [Picked BOS 64%  ✓ Right]
+ *
+ * Named areas, like .matchup above: the HTML keeps one reading order (score first, then
+ * the verdict) for screen readers while the layout changes around it.
+ * ------------------------------------------------------------------------------------- */
+.pickline {
+  display: grid;
+  grid-template-columns: 1fr 2.5rem 0.75rem 2.5rem 1fr;
+  grid-template-areas:
+    "away as dash hs home"
+    "pick pick pick pick pick";
+  align-items: center;
+  column-gap: 0.5rem;
+  row-gap: 0.5rem;
+}
+
+@media (min-width: 768px) {
+  .pickline {
+    /* The last column is wide enough for "Picked [logo] BOS 100%  ✗ Wrong". */
+    grid-template-columns: 1fr 3rem 1rem 3rem 1fr 15rem;
+    grid-template-areas: "away as dash hs home pick";
   }
 }
 
