@@ -60,10 +60,13 @@ def current_season(today=None):
     return f"{first_year}-{(first_year + 1) % 100:02d}"   # 2026 -> "2026-27"
 
 
-def download_schedule(season=None):
+def download_schedule(season=None, save=True):
     """Ask stats.nba.com for this season's schedule. Returns the raw JSON (a dict)
     and saves a copy to disk. The JSON looks like:
         {"leagueSchedule": {"seasonYear": "2026-27", "gameDates": [{"games": [...]}, ...]}}
+
+    save=False skips the copy on disk: for downloading an *older* season (see
+    scripts/build_elo_start.py), which must not replace the current season's saved copy.
     """
     response = NBAStatsHTTP().send_api_request(
         endpoint="scheduleleaguev2",
@@ -76,7 +79,8 @@ def download_schedule(season=None):
     if not raw.get("leagueSchedule", {}).get("gameDates"):
         raise ValueError("NBA.com answered, but the answer had no games in it")
 
-    save_copy(raw)
+    if save:
+        save_copy(raw)
     return raw
 
 

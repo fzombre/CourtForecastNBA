@@ -12,11 +12,16 @@ import simulate
 from data import TEAMS, standings
 
 
-def build_forecast(games, n_sims=2000, seed=None):
+def build_forecast(games, n_sims=2000, seed=None, start_elo=None):
+    """Everything the apps show, from the games table.
+
+    start_elo: each team's opening-night Elo, from model.load_start_elo(season); None
+    starts every team at 1500 (the tests use that, so they don't depend on a data file).
+    """
     games = model.add_rest_days(games)
 
     # Step 2: learn from finished games, then score upcoming ones.
-    training, ratings = model.replay_season(games)
+    training, ratings = model.replay_season(games, start_elo)
     trained = model.train_model(training)
     upcoming = model.features_for_upcoming(games, ratings)
     upcoming["home_win_prob"] = model.predict(trained, upcoming) if len(upcoming) else []

@@ -12,6 +12,7 @@ import streamlit as st
 
 from data import CONFERENCE, add_games_behind, load_schedule, parse_games, standings, team_names
 from forecast import build_forecast, expected_wins_by_date
+from model import load_start_elo
 
 st.set_page_config(page_title="CourtForecastNBA", page_icon="🏀", layout="wide")
 
@@ -26,8 +27,9 @@ def get_games():
 
 
 @st.cache_data(show_spinner="Running the Monte Carlo simulation...")
-def get_forecast(games, n_sims):
-    return build_forecast(games, n_sims=n_sims, seed=42)
+def get_forecast(games, n_sims, season):
+    # Teams start the season from last season's ratings (data/elo_start.json), like the API does.
+    return build_forecast(games, n_sims=n_sims, seed=42, start_elo=load_start_elo(season))
 
 
 # ---------- Sidebar ----------
@@ -44,7 +46,7 @@ except Exception as error:
     st.error(f"Couldn't download the NBA schedule, and there's no saved copy yet.\n\n{error}")
     st.stop()
 
-forecast = get_forecast(games, n_sims)
+forecast = get_forecast(games, n_sims, season)
 names = team_names(games)
 upcoming = forecast["upcoming"]
 odds = forecast["odds"]

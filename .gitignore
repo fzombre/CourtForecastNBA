@@ -5,5 +5,7 @@ venv/
 data/*.json
 # ...except the player-stats snapshot the deployed site reads (scripts/update_data.py makes it)
 !data/players_snapshot.json
+# ...and every team's opening-night Elo for this season (scripts/build_elo_start.py makes it)
+!data/elo_start.json
 .env
 CLAUDE.md

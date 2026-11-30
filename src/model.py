@@ -16,22 +16,39 @@ How it works, in plain words:
 3. For a future game we fill in today's numbers for both teams and ask the model
    for the probability that the home team wins.
 
-Elo in one paragraph: every team starts at 1500. After each game the winner takes
+Elo in one paragraph: 1500 is an average team. After each game the winner takes
 points from the loser. Beating a strong team earns more than beating a weak one,
-because the win was less expected. Over time, good teams float up and bad teams
-sink. Chess has used this idea since the 1960s.
+because the win was less expected, and winning big earns more than squeaking by.
+Over time, good teams float up and bad teams sink. Chess has used this idea since
+the 1960s.
+
+Where the season starts: not at 1500 for everyone. A team that was great last spring
+is probably still good in October, so each team starts from its final rating of last
+season, pulled a quarter of the way back toward 1500 (rosters change over the summer,
+and teams drift toward average). Those 30 starting numbers are saved once a year in
+data/elo_start.json by scripts/build_elo_start.py; see load_start_elo. Tested on real
+seasons, this one change took the early-season picks from 59% right to 67% (GUIDE.md).
 
 Preseason games are left out: teams rest their stars, so the results say little.
 """
+import json
+import math
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
 from data import TEAMS
 
-ELO_START = 1500
-ELO_K = 20            # how far ratings move after one game
+ELO_START = 1500      # an average team's rating (and everyone's, without last season's numbers)
+ELO_K = 20            # how far ratings move after one game (before the margin-of-victory multiplier)
 ELO_HOME_EDGE = 70    # home court is worth about this many Elo points
+ELO_REGRESS = 0.25    # between seasons, each rating moves this share of the way back to 1500
+
+# The opening-night ratings for the current season (see load_start_elo). It's in git, so
+# the deployed site has it too: Vercel can't download last season from NBA.com.
+ELO_START_FILE = Path(__file__).resolve().parent.parent / "data" / "elo_start.json"
 FORM_GAMES = 10       # "recent margin" looks at this many past games
 MAX_REST_DAYS = 3     # 3+ days of rest all count as "fully rested"
 MIN_TRAINING_GAMES = 300  # below this (about the first 3-4 weeks), use plain Elo instead
@@ -45,6 +62,79 @@ COUNTED_STAGES = ["Regular Season", "NBA Cup Final", "Play-In", "Playoffs"]
 def elo_win_probability(elo_diff):
     """Classic Elo formula: chance that the home team wins, given (home Elo - away Elo)."""
     return 1 / (1 + 10 ** (-(elo_diff + ELO_HOME_EDGE) / 400))
+
+
+def elo_change(home_elo, away_elo, home_score, away_score):
+    """Points the home team gains from one finished game (negative: points it loses).
+
+    The away team moves by the same amount the other way, so ratings always add up.
+
+    Plain Elo: ELO_K x (result - expected). A 40% underdog that wins gains 20 x 0.6 = 12.
+
+    Margin of victory (the version FiveThirtyEight used for its NBA Elo) scales that by:
+        ln(margin + 1)                    a 20-point win moves ratings about twice as far
+                                          as a 3-point win (ln 21 = 3.0 vs. ln 4 = 1.4)
+      x 2.2 / (winner's edge x 0.001 + 2.2)
+                                          ...but less when the winner was the big favorite.
+    The second part matters: favorites win big more often, so without it their ratings
+    would keep inflating ("autocorrelation"). The winner's edge counts home court too.
+    Tested on all 1,322 games of 2025-26 (everyone from 1500): 67.1% of winners picked
+    with it, 65.6% without.
+    """
+    diff = home_elo - away_elo
+    home_won = home_score > away_score
+    expected = elo_win_probability(diff)
+    winner_edge = (diff + ELO_HOME_EDGE) if home_won else -(diff + ELO_HOME_EDGE)
+    multiplier = math.log(abs(home_score - away_score) + 1) * 2.2 / (winner_edge * 0.001 + 2.2)
+    return ELO_K * multiplier * ((1 if home_won else 0) - expected)
+
+
+def regress_to_mean(final_elo):
+    """Last season's final ratings -> this season's opening-night ratings.
+
+    Each team keeps three quarters of its distance from 1500 (ELO_REGRESS = 0.25):
+    a 1650 team starts at 1612.5, a 1380 team at 1410.
+    """
+    return {team: ELO_START + (1 - ELO_REGRESS) * (final_elo[team] - ELO_START) for team in TEAMS}
+
+
+def load_start_elo(season, path=None):
+    """Opening-night ratings for `season` ("2026-27"), from data/elo_start.json.
+
+    Returns {team: rating}, or None if there's no file or it was made for another
+    season. None means everyone starts at 1500, the way the app worked before; so a
+    new season without a fresh file still works, just less well in its first weeks.
+    (scripts/update_data.py makes the file for a new season by itself.)
+    """
+    path = path or ELO_START_FILE
+    try:
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # no file, or a broken one
+        return None
+    if saved.get("season") != season or set(saved.get("elo", {})) != set(TEAMS):
+        return None
+    return {team: float(rating) for team, rating in saved["elo"].items()}
+
+
+def save_start_elo(season, last_season_games, path=None):
+    """Replay last season's finished games and save this season's opening-night ratings.
+
+    season: the season the ratings are for ("2026-27"); last_season_games: the games
+    table of the season before (data.parse_games). Last season itself is replayed from
+    1500, which is plenty: 82 games settle every team's rating. Returns the dict saved.
+    """
+    finished = add_rest_days(last_season_games)  # replay_season needs the rest columns
+    _, final = replay_season(finished)
+    saved = {
+        "season": season,
+        "from_season": f"{int(season[:4]) - 1}-{season[2:4]}",  # "2026-27" -> "2025-26"
+        "regress": ELO_REGRESS,
+        "games": int((finished["played"] & finished["stage"].isin(COUNTED_STAGES)).sum()),
+        "elo": {team: round(rating, 1) for team, rating in
+                regress_to_mean({t: final[t]["elo"] for t in TEAMS}).items()},
+    }
+    Path(path or ELO_START_FILE).write_text(json.dumps(saved, indent=1), encoding="utf-8")
+    return saved
 
 
 def add_rest_days(games):
@@ -68,14 +158,17 @@ def add_rest_days(games):
     return games
 
 
-def replay_season(games):
+def replay_season(games, start_elo=None):
     """Walk through finished games in order. Returns (training table, final team ratings).
 
     The training table has the features as they were *before* each game plus
     `home_win` (1 or 0). The ratings dict holds each team's Elo and recent
     margins as of today.
+
+    start_elo: each team's rating on opening night (load_start_elo), or None to start
+    everyone at 1500.
     """
-    elo = {team: ELO_START for team in TEAMS}
+    elo = dict(start_elo) if start_elo else {team: ELO_START for team in TEAMS}
     margins = {team: [] for team in TEAMS}  # list of point margins, newest last
 
     finished = games[games["played"] & games["stage"].isin(COUNTED_STAGES)]
@@ -90,10 +183,8 @@ def replay_season(games):
             "home_win": int(game.home_score > game.away_score),
         })
 
-        # 2. Update Elo: the winner takes points from the loser.
-        expected = elo_win_probability(elo[game.home] - elo[game.away])
-        actual = 1 if game.home_score > game.away_score else 0
-        change = ELO_K * (actual - expected)
+        # 2. Update Elo: the winner takes points from the loser (more for a bigger win).
+        change = elo_change(elo[game.home], elo[game.away], game.home_score, game.away_score)
         elo[game.home] += change
         elo[game.away] -= change
 
@@ -157,7 +248,12 @@ def matchup_matrix(model, ratings):
 
 def backtest_accuracy(training):
     """How often would the model have picked the winner? Train on the first 70%
-    of games, then test on the last 30% (games it has never seen)."""
+    of games, then test on the last 30% (games it has never seen).
+
+    A quick one-number test, shown on the Streamlit app's Model tab. The Next.js website
+    uses the fuller accuracy.py instead, which judges every finished game by the pick the
+    app made the morning of that game.
+    """
     split = int(len(training) * 0.7)
     train, test = training.iloc[:split], training.iloc[split:]
     model = train_model(train)
