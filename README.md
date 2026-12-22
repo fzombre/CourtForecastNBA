@@ -1,120 +1,246 @@
 # CourtForecastNBA
 
-Predicts every remaining game of the 2026-27 NBA season, the standings and the champion.
-It uses a machine-learning model for single games and a Monte Carlo simulation for everything after that.
+**Predicts every remaining game of the NBA season, the final standings, the playoffs, the champion and the MVP, and keeps an honest scorecard of how often it's right.**
 
-## Run it (Windows, PowerShell)
+**[Open the live site →](https://court-forecast-nba.vercel.app)**
 
-You need Python 3.10 or newer from [python.org](https://www.python.org/downloads/windows/).
-When you install it, tick **"Add python.exe to PATH"**.
+![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-ML-F7931E?logo=scikitlearn&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/Next.js-frontend-000000?logo=nextdotjs&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-typed-3178C6?logo=typescript&logoColor=white)
+![Vercel](https://img.shields.io/badge/Vercel-deployed-000000?logo=vercel&logoColor=white)
 
-Get the code: `git clone https://github.com/fzombre/CourtForecastNBA`, or on GitHub click **Code → Download ZIP**
-and extract it. Then open PowerShell in the project folder (the one with `README.md` in it) and run:
+![Upcoming & picks: every game left, with each team's chance to win](docs/screenshots/upcoming.png)
 
-```powershell
-python -m venv .venv               # a private box for this project's packages
-.\.venv\Scripts\Activate.ps1       # turn the box on; your prompt now starts with (.venv)
-pip install -r requirements.txt
-streamlit run src/app.py           # opens http://localhost:8501 in your browser
+---
+
+## What it is
+
+CourtForecastNBA is a web app that downloads the live NBA schedule and results, rates every team, and turns
+those ratings into predictions:
+
+- **Every game:** who's likely to win, and how likely.
+- **The season:** each team's expected record, playoff chances and title odds, from 10,000 simulated seasons.
+- **The MVP race:** who would win today, and who's most likely to win in April.
+- **Its own track record:** every finished game is checked against the pick the app made that morning.
+
+Everything updates by itself as games finish. No manual data entry.
+
+## Results in numbers
+
+| | |
+|---|---|
+| **67.1%** | of game winners picked correctly across all **1,322 games** of the 2025–26 season, about what betting-market favorites achieve |
+| **59.3% → 67.0%** | early-season accuracy before and after two model improvements (2026–27, first 270 games) |
+| **28 of 30** | past seasons in which the real MVP was in the model's top 3 (#1 in 16), tested with each season hidden from training |
+| **10,000** | simulated seasons behind every playoff and title percentage, in about 2 seconds |
+| **0 mismatches** | between the backup data source (ESPN) and NBA.com, checked across 1,266 games |
+| **47** | automated tests |
+
+This season's live accuracy is on the [Accuracy tab](https://court-forecast-nba.vercel.app/accuracy) and changes as games finish.
+
+---
+
+## Features
+
+### Upcoming & picks (the home page)
+Every game left on the schedule, day by day. Each bar shows both teams' chances; the gold side is the model's pick.
+Filter by team, and load 4, 50 or every remaining day at once. Live games appear at the top with the score.
+
+### Accuracy: how often it's right
+Every finished game is judged by the pick shown **the morning of that game**: the last prediction before tip-off.
+The tab shows the hit rate next to two guesses that need no model (*always the home team*, *the team with the better
+record*), whether the model is right as often as it claims to be, week-by-week results, and a full log of every
+pick marked ✓ Right or ✗ Wrong.
+
+No prediction is ever written down. The app **rebuilds** each morning's pick by replaying the season with only the
+games played before that day. The tests check that the rebuilt picks match what the app showed, exactly.
+
+![Accuracy tab: hit rate, confidence check and week by week](docs/screenshots/accuracy.png)
+
+### Playoff odds
+Each team's chance to make the playoffs, win each round and take the title, from 10,000 simulations of the rest of
+the regular season, the play-in tournament and every playoff series.
+
+![Playoff odds: title favorite and every team's chances by round](docs/screenshots/playoff-odds.png)
+
+### MVP race
+Two views of the MVP race: **the ladder today** (who wins if the season ended now) and **the chance to win**, which
+plays the season out, including injuries, the NBA's 65-game eligibility rule and hot starts cooling off. The model
+learned from 30 years of MVP voting.
+
+![MVP race: the favorite, chance to win and today's ladder](docs/screenshots/mvp.png)
+
+### Standings and predicted standings
+Live East and West standings, and the record the model expects each team to have on any future date, up to the
+last day of the regular season.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/standings.png" alt="Live standings by conference"></td>
+    <td><img src="docs/screenshots/predicted.png" alt="Predicted standings on a chosen date"></td>
+  </tr>
+</table>
+
+### Also included
+- **Results:** every finished game, newest first, filterable by type (regular season, NBA Cup, play-in, playoffs).
+- **Model:** how the model picks, what it learned, and power ratings for all 30 teams.
+- **Works on phones:** every page adapts to small screens.
+
+<img src="docs/screenshots/phone.png" alt="The home page on a phone" width="260">
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    S["NBA schedule & scores<br/>(NBA.com, or ESPN)"] --> E["Elo ratings<br/>+ recent form + rest"]
+    E --> L["Logistic regression<br/>win chance for every game"]
+    L --> M["Monte Carlo<br/>10,000 seasons"]
+    M --> O["Standings, playoff<br/>and title odds"]
+    L --> A["Accuracy replay"]
+    P["Player stats<br/>(NBA.com)"] --> V["MVP model"]
+    M --> V
 ```
 
-If `Activate.ps1` fails with *"running scripts is disabled on this system"*, run this once, then activate again:
+1. **Rate every team (Elo).** Each team has one strength number; 1500 is average. After every game the winner takes
+   points from the loser: more for an upset, and more for a big win than a close one. Teams start the season from
+   last season's final rating, pulled a quarter of the way back toward average (rosters change over the summer).
+2. **Predict each game (logistic regression).** Three numbers describe a matchup: the rating gap, the gap in recent
+   scoring margin, and the gap in days of rest. A logistic regression trained on this season's finished games turns
+   them into a win probability. Until 300 games have been played, it uses the Elo formula alone.
+3. **Simulate the season (Monte Carlo).** Using those probabilities, the app plays out every remaining game, the
+   play-in and the playoffs 10,000 times. A team's title odds are simply the share of simulations it wins.
+4. **Predict the MVP.** A conditional logit model, trained on 6,800+ player-seasons and every MVP vote since 1996–97,
+   weighs points, rebounds, assists, shooting efficiency, plus/minus and team record. It then plays out the rest
+   of the season for each contender.
 
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+For a plain-language walkthrough of every piece, see **[GUIDE.md](GUIDE.md)**.
+
+---
+
+## Tech stack
+
+| Part | Tools |
+|---|---|
+| Data & models | Python, pandas, NumPy, scikit-learn, SciPy, [nba_api](https://github.com/swar/nba_api) |
+| Backend | FastAPI (REST API) |
+| Frontend | Next.js, React, TypeScript, Tailwind CSS |
+| Testing | pytest |
+| Hosting | Vercel (two projects: the API and the website) |
+
+An older all-Python version of the interface, built with Streamlit, is still included (`src/app.py`).
+
+## Architecture
+
+```
+Browser ──> Next.js website (Vercel) ──/api/...──> FastAPI (Vercel) ──> NBA.com or ESPN
 ```
 
-That setting only lets your own user account run local scripts like `Activate.ps1`.
+- **Two Vercel projects from one repo:** the API (root folder, FastAPI) and the website (`web/`). The website
+  forwards every `/api/...` request to the API's address, set in its `API_URL` environment variable. Every push to
+  GitHub redeploys both.
+- **Data sources with a fallback:** stats.nba.com doesn't answer cloud servers, so the deployed API gets the schedule
+  and live scores from ESPN instead (verified game for game against NBA.com). On a home computer it uses NBA.com
+  first.
+- **Caching:** the API keeps the schedule and the simulation in memory, downloads again at most every 10 minutes,
+  and recomputes only when new results arrive.
 
-If `python` opens the Microsoft Store or says it isn't found, use `py` in place of `python` (for example
-`py -m venv .venv`).
+## Project structure
 
-**Every time after the first time** you only need these three lines:
-
-```powershell
-cd path\to\CourtForecastNBA         # your project folder
-.\.venv\Scripts\Activate.ps1
-streamlit run src/app.py
+```
+src/                 Python backend
+  data.py            downloads the schedule (NBA.com, ESPN as backup) and builds the table of games
+  espn.py            the ESPN backup source
+  model.py           Elo ratings, features and the logistic regression
+  simulate.py        Monte Carlo: season, play-in and playoffs
+  forecast.py        runs the steps above in order
+  accuracy.py        rebuilds each morning's pick and scores it (Accuracy tab)
+  players.py         player stats for the MVP race
+  mvp.py             the MVP model and the MVP race simulation
+  api.py             the FastAPI web API the website talks to
+  app.py             the older Streamlit interface
+web/                 Next.js website (pages in web/app, components in web/components)
+tests/               automated tests on made-up data (no internet needed)
+scripts/             data tools: daily update, yearly rebuilds, download checks
+data/                saved data; three files are kept in git:
+  elo_start.json         each team's rating on opening night
+  players_snapshot.json  the player stats the deployed site reads
+  mvp_history.csv        30 seasons of player stats and MVP winners
+docs/screenshots/    the images in this README
+GUIDE.md             a plain-language guide to how everything works
 ```
 
-Stop the app with **Ctrl + C** in PowerShell.
+---
 
-Check that the NBA download works with `python scripts/check_data.py`.
+## Run it locally
 
-Run the tests with `pip install -r requirements-dev.txt` and then `python -m pytest`.
+You need **Python 3.10+** and **Node.js 20+**. On Windows, use `py` wherever you see `python` if `python` isn't
+found or opens the Microsoft Store.
 
-<details><summary>Mac / Linux instead</summary>
-
+**1. Set up the Python backend** (once):
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+.venv\Scripts\activate          # Windows (PowerShell: .\.venv\Scripts\Activate.ps1)
+# source .venv/bin/activate     # Mac / Linux
 pip install -r requirements.txt
-streamlit run src/app.py
 ```
+
+**2. Start the API** (in the project folder, with the virtual environment active):
+```bash
+python -m uvicorn api:app --app-dir src --port 8000
+```
+
+**3. Start the website** (in a second terminal):
+```bash
+cd web
+npm install       # first time only
+npm run dev
+```
+
+Open **http://localhost:3000**. Stop either one with **Ctrl + C**.
+
+<details>
+<summary>Troubleshooting and other options</summary>
+
+- **"running scripts is disabled on this system"** when activating on Windows: run
+  `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
+- **Check that the NBA download works:** `python scripts/check_data.py`
+- **The older Streamlit interface:** `streamlit run src/app.py`, then open http://localhost:8501
+- **Browse the API by hand:** with the API running, open http://127.0.0.1:8000/docs
+
 </details>
 
-## The tabs
-
-In the order the Next.js website shows them. Upcoming & picks is its home page; the Streamlit app keeps its
-original order, starting with Results.
-
-| Tab | What it shows |
-|---|---|
-| Upcoming & picks | Every game left, the predicted winner and how sure the model is |
-| Results | Every finished game (preseason, regular season, NBA Cup, play-in, playoffs) and who won |
-| Standings | Live East and West standings with games behind |
-| Predicted standings | Expected records on any future week, up to the end of the regular season |
-| Playoff odds | Each team's chances to make the playoffs, reach each round and win the title |
-| MVP race *(Next.js website only)* | Who would win MVP if the season ended today, and each contender's chance to win it |
-| Accuracy *(Next.js website only)* | Every finished game judged by the pick the app made that morning: how often it was right, compared with simple guesses, by confidence and week by week |
-| Model | How the model picks, what it learned, and team power ratings |
-
-## Files
-
-```
-src/                 the app's source code
-  data.py            downloads the NBA schedule (nba_api, or ESPN as backup) and turns it into a table of games
-  espn.py            the backup schedule source: ESPN's scoreboard, for hosts NBA.com doesn't answer
-  model.py           Elo ratings, features, and the logistic regression that gives win chances
-  simulate.py        Monte Carlo: plays out the season, play-in and playoffs thousands of times
-  forecast.py        runs the three steps above in order
-  players.py         downloads every player's per-game averages (nba_api), for the MVP race
-  mvp.py             the MVP model (trained on 30 past MVP votes) and the MVP race simulation
-  accuracy.py        the Accuracy tab: rebuilds the morning-of pick for every finished game and scores it
-  api.py             the web API that the Next.js website in web/ talks to
-  app.py             the Streamlit website
-tests/               quick checks that run on made-up data (no internet needed)
-scripts/
-  check_data.py      checks that the NBA download works on your computer
-  build_mvp_history.py  rebuilds data/mvp_history.csv (run once a year, after a new MVP is named)
-  check_mvp_drift.py    checks the MVP race's "how sure are we in November?" settings on real seasons
-  update_data.py     updates data/players_snapshot.json for the deployed site (run daily on your PC)
-  build_elo_start.py makes data/elo_start.json from last season (update_data.py runs it once per season)
-data/                saved copies of the schedule and player stats (created on first run, not in git),
-  mvp_history.csv    plus these three, which are in git: 30 seasons of player stats and who won MVP,
-  players_snapshot.json  the player stats the deployed site reads,
-  elo_start.json     and every team's Elo on opening night (last season's final rating, pulled toward 1500)
-requirements.txt     packages the app needs
-requirements-dev.txt adds pytest, for running the tests
-pyproject.toml       tells pytest where the source code is, and Vercel what the API needs
-index.py, vercel.json  how Vercel runs the API (see "Deploying" below)
+### Run the tests
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-## Deploying (Vercel)
+### Keep the deployed site's data fresh
+The deployed site can't reach NBA.com, so player stats for the MVP tab come from `data/players_snapshot.json`.
+Update it from your own computer (once a day is plenty):
 
-The site is two Vercel projects from this one repo: the Python API (Root Directory `./`, preset FastAPI) and the
-website (Root Directory `web`, with the environment variable `API_URL` set to the API's address). Every push to
-GitHub redeploys both.
-
-stats.nba.com doesn't answer cloud servers, so the deployed API gets the schedule from ESPN instead (live scores
-still work), and player stats for the MVP tab from `data/players_snapshot.json`. Keep that file fresh from your PC,
-where NBA.com does answer:
-
-```powershell
-python scripts/update_data.py           # download today's player stats into the snapshot; then commit and push it
-python scripts/update_data.py --push    # or let it commit and push the snapshot for you
+```bash
+python scripts/update_data.py           # download today's stats; then commit and push the file
+python scripts/update_data.py --push    # or let it commit and push the data files for you
 ```
 
-Once a day is plenty. The script's own comments explain how to run it automatically with Windows Task Scheduler.
+The same script makes `data/elo_start.json` the first time it runs in a new season. Its comments explain how to
+run it every day automatically with Windows Task Scheduler.
 
-See **[GUIDE.md](GUIDE.md)** for a plain-language walkthrough of every piece.
+---
+
+## Limitations and next steps
+
+- **No injury information:** a team missing its best player is still rated at full strength.
+- **The MVP model sees only box-score numbers,** not storylines or reputation, so its ladder can differ from the
+  NBA's official one.
+- **Playoff series already played aren't locked in yet,** and ties in the standings use a coin flip, not the NBA's
+  tiebreaker rules.
+- **Planned:** comparing picks against real betting odds, storing each day's predictions in a database, and
+  continuous integration (tests on every push).
+
+See the "Honest limitations" section of [GUIDE.md](GUIDE.md) for more.
